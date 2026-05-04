@@ -150,7 +150,7 @@ async function startScrape() {
 
   // Listen for progress updates from content script
   const progressListener = (msg) => {
-    if (msg.type === 'progress' && msg.tabId === tab.id) {
+    if (msg && msg.type === 'progress') {
       setProgress(msg.percent ?? 0, msg.text || '');
     }
   };
