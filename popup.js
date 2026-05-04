@@ -93,7 +93,7 @@ async function updatePageDetect() {
 }
 
 // ============== Scrape orchestration ==============
-let currentTabId = null;
+let activePort = null;
 let scrapeInProgress = false;
 
 function setStatus(msg, kind = '') {
@@ -109,6 +109,13 @@ function setProgress(percent, text) {
 }
 function hideProgress() {
   document.getElementById('progress').hidden = true;
+}
+
+function finishScrape() {
+  scrapeInProgress = false;
+  activePort = null;
+  document.getElementById('exportBtn').disabled = false;
+  document.getElementById('cancelBtn').hidden = true;
 }
 
 async function startScrape() {
@@ -142,60 +149,79 @@ async function startScrape() {
   };
 
   scrapeInProgress = true;
-  currentTabId = tab.id;
   document.getElementById('exportBtn').disabled = true;
   document.getElementById('cancelBtn').hidden = false;
   setStatus('');
-  setProgress(2, 'Initializing…');
+  setProgress(2, 'Connecting to page…');
 
-  // Listen for progress updates from content script
-  const progressListener = (msg) => {
-    if (msg && msg.type === 'progress') {
+  let port;
+  try {
+    port = chrome.tabs.connect(tab.id, { name: 'yt-exporter-scrape' });
+  } catch (e) {
+    hideProgress();
+    setStatus('Could not connect. Refresh the YouTube tab and try again.', 'error');
+    finishScrape();
+    return;
+  }
+  activePort = port;
+
+  let gotResult = false;
+
+  port.onMessage.addListener((msg) => {
+    if (!msg) return;
+    if (msg.type === 'progress') {
       setProgress(msg.percent ?? 0, msg.text || '');
-    }
-  };
-  chrome.runtime.onMessage.addListener(progressListener);
-
-  chrome.tabs.sendMessage(tab.id, { action: 'scrapeData', options }, (response) => {
-    chrome.runtime.onMessage.removeListener(progressListener);
-    scrapeInProgress = false;
-    document.getElementById('exportBtn').disabled = false;
-    document.getElementById('cancelBtn').hidden = true;
-
-    if (chrome.runtime.lastError) {
-      hideProgress();
-      setStatus('Error: refresh the page and try again.', 'error');
       return;
     }
-    if (!response) {
-      hideProgress();
-      setStatus('No response from page.', 'error');
-      return;
-    }
-    if (response.error) {
-      hideProgress();
-      setStatus(response.error, 'error');
-      return;
-    }
-    if (response.cancelled) {
-      hideProgress();
-      setStatus('Cancelled.', '');
-      return;
-    }
+    if (msg.type === 'result') {
+      gotResult = true;
 
-    setProgress(100, 'Complete');
-    setStatus(`Found ${response.data.videos.length} items. Opening preview…`, 'success');
+      if (msg.error) {
+        hideProgress();
+        setStatus(msg.error, 'error');
+        try { port.disconnect(); } catch (e) {}
+        finishScrape();
+        return;
+      }
+      if (msg.cancelled) {
+        hideProgress();
+        setStatus('Cancelled.', '');
+        try { port.disconnect(); } catch (e) {}
+        finishScrape();
+        return;
+      }
 
-    // Stash the result and open the preview tab
-    chrome.storage.local.set({ __previewData: response.data, __previewOptions: options }, () => {
-      chrome.tabs.create({ url: chrome.runtime.getURL('preview.html') });
-    });
+      setProgress(100, 'Complete');
+      setStatus(`Found ${msg.data.videos.length} items. Opening preview…`, 'success');
+
+      chrome.storage.local.set({ __previewData: msg.data, __previewOptions: options }, () => {
+        chrome.tabs.create({ url: chrome.runtime.getURL('preview.html') });
+        try { port.disconnect(); } catch (e) {}
+        finishScrape();
+      });
+    }
   });
+
+  port.onDisconnect.addListener(() => {
+    if (gotResult) return;
+    hideProgress();
+    const err = chrome.runtime.lastError;
+    setStatus(err ? `Connection lost: ${err.message}` : 'Connection lost. Refresh the page and try again.', 'error');
+    finishScrape();
+  });
+
+  try {
+    port.postMessage({ action: 'scrapeData', options });
+  } catch (e) {
+    hideProgress();
+    setStatus('Failed to start scrape. Refresh the page.', 'error');
+    finishScrape();
+  }
 }
 
 function cancelScrape() {
-  if (!scrapeInProgress || !currentTabId) return;
-  chrome.tabs.sendMessage(currentTabId, { action: 'cancelScrape' });
+  if (!scrapeInProgress || !activePort) return;
+  try { activePort.postMessage({ action: 'cancelScrape' }); } catch (e) {}
 }
 
 // ============== Init ==============

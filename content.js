@@ -85,44 +85,68 @@ const SELECTORS = {
 };
 
 // ============================================================================
-// Cancel flag — popup can request cancellation mid-scrape
+// Cancel flag + active port — popup connects via chrome.tabs.connect so we can
+// stream progress back over a long-lived channel (more reliable than the
+// fire-and-forget chrome.runtime.sendMessage broadcast).
 // ============================================================================
 let cancelRequested = false;
+let activePort = null;
 
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'cancelScrape') {
-    cancelRequested = true;
-    sendResponse({ ok: true });
-    return false;
-  }
-  if (request.action === 'scrapeData') {
-    cancelRequested = false;
-    scrapeData(request.options)
-      .then(result => sendResponse(result))
-      .catch(err => sendResponse({ error: err.message || String(err) }));
-    return true; // keep channel open for async response
-  }
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'yt-exporter-scrape') return;
+  activePort = port;
+
+  port.onMessage.addListener(async (request) => {
+    if (request.action === 'cancelScrape') {
+      cancelRequested = true;
+      return;
+    }
+    if (request.action === 'scrapeData') {
+      cancelRequested = false;
+      try {
+        const result = await scrapeData(request.options);
+        safePostMessage(port, { type: 'result', ...result });
+      } catch (err) {
+        safePostMessage(port, { type: 'result', error: err.message || String(err) });
+      }
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    if (activePort === port) activePort = null;
+    cancelRequested = true; // popup closed mid-scrape — abort
+  });
 });
+
+function safePostMessage(port, msg) {
+  try { port.postMessage(msg); } catch (e) { /* port closed */ }
+}
 
 // ============================================================================
 // Main entry
 // ============================================================================
 async function scrapeData(options) {
-  reportProgress(2, 'Loading page items…');
+  reportProgress(3, 'Reading page…');
+  await sleep(150);
+
+  const initialCount = document.querySelectorAll(SELECTORS.videoContainers).length;
+  reportProgress(5, `Found ${initialCount} items on screen — starting scroll`);
 
   if (options.scrollAll) {
     const ok = await autoScroll(options);
     if (!ok || cancelRequested) return { cancelled: true };
   }
 
+  const loadedCount = document.querySelectorAll(SELECTORS.videoContainers).length;
+
   if (options.rehydrate) {
-    reportProgress(70, 'Hydrating metadata…');
+    reportProgress(70, `Hydrating metadata for ${loadedCount} items…`);
     await reScrollForMetadata();
     if (cancelRequested) return { cancelled: true };
   }
 
-  reportProgress(85, 'Extracting data…');
-  await sleep(1500);
+  reportProgress(85, `Extracting data from ${loadedCount} cards…`);
+  await sleep(800);
 
   const meta = extractPageMeta(options.pageType);
   const elements = document.querySelectorAll(SELECTORS.videoContainers);
@@ -147,11 +171,13 @@ async function scrapeData(options) {
     }
   });
 
+  reportProgress(90, `Parsed ${videos.length} items — ${failedElements.length} need retry`);
+
   // Retry pass: scroll failed elements into view and re-extract
   if (failedElements.length > 0 && !cancelRequested) {
-    reportProgress(92, `Retrying ${failedElements.length} items…`);
-    for (const el of failedElements) {
+    for (let i = 0; i < failedElements.length; i++) {
       if (cancelRequested) break;
+      const el = failedElements[i];
       el.scrollIntoView({ block: 'center', behavior: 'instant' });
       await sleep(150);
       const item = extractVideo(el);
@@ -159,11 +185,15 @@ async function scrapeData(options) {
         seenUrls.add(item.url);
         videos.push(item);
       }
+      if (i % 5 === 0) {
+        reportProgress(90 + ((i / failedElements.length) * 6), `Retrying ${i + 1}/${failedElements.length}…`);
+      }
     }
     window.scrollTo(0, 0);
   }
 
   // Apply filters
+  reportProgress(97, 'Applying filters…');
   videos = applyFilters(videos, options.filters || {});
 
   // Apply max-items cap
@@ -172,9 +202,10 @@ async function scrapeData(options) {
   }
 
   // Compute statistics
+  reportProgress(99, 'Computing stats…');
   const stats = computeStats(videos);
 
-  reportProgress(100, 'Done');
+  reportProgress(100, `Done — ${videos.length} items ready`);
 
   return {
     data: {
@@ -464,13 +495,13 @@ function computeStats(videos) {
 }
 
 // ============================================================================
-// Progress reporting
+// Progress reporting — streams over the active port so the popup updates live
 // ============================================================================
 function reportProgress(percent, text) {
-  // Best-effort — popup may be closed
+  if (!activePort) return;
   try {
-    chrome.runtime.sendMessage({ type: 'progress', percent, text });
-  } catch (e) { /* popup closed */ }
+    activePort.postMessage({ type: 'progress', percent: Math.round(percent), text });
+  } catch (e) { /* port closed */ }
 }
 
 // ============================================================================
@@ -497,25 +528,33 @@ async function autoScroll(options) {
       lastCount = count;
       retries = 0;
       const pct = Math.min(60, 5 + (count / Math.max(20, count + 20)) * 55);
-      reportProgress(pct, `Loaded ${count} items…`);
+      reportProgress(pct, `Scrolling — ${count} items loaded`);
       if (count >= maxItems) {
         return true; // reached cap
       }
     } else {
       retries++;
+      reportProgress(Math.min(65, 5 + (lastCount / Math.max(20, lastCount + 20)) * 55),
+        `Waiting for more items (${retries}/${maxRetries})…`);
     }
   }
+  reportProgress(68, `Scroll complete — ${lastCount} items`);
   return true;
 }
 
 async function reScrollForMetadata() {
   const totalHeight = document.documentElement.scrollHeight;
   const step = Math.floor(window.innerHeight * 0.8);
+  const totalSteps = Math.ceil(totalHeight / step) || 1;
   let pos = totalHeight;
+  let stepIndex = 0;
   while (pos > 0) {
     if (cancelRequested) return;
     pos = Math.max(0, pos - step);
     window.scrollTo(0, pos);
+    stepIndex++;
+    const pct = 70 + Math.min(13, (stepIndex / totalSteps) * 13);
+    reportProgress(pct, `Hydrating metadata (${stepIndex}/${totalSteps})…`);
     await sleep(350);
   }
   window.scrollTo(0, 0);
