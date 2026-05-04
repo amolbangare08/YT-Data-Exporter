@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>YT Data Exporter — Preview</title>
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M21.582 7.151a2.506 2.506 0 0 0-1.768-1.768C18.254 5 12 5 12 5s-6.254 0-7.814.383a2.506 2.506 0 0 0-1.768 1.768C2 8.711 2 12 2 12s0 3.289.418 4.849a2.506 2.506 0 0 0 1.768 1.768C5.746 19 12 19 12 19s6.254 0 7.814-.383a2.506 2.506 0 0 0 1.768-1.768C22 15.289 22 12 22 12s0-3.289-.418-4.849ZM10 15V9l5.196 3L10 15Z"/></svg>
+      <h1>Data Preview</h1>
+    </div>
+    <div class="export-controls">
+      <select id="formatSelect">
+        <option value="csv">CSV</option>
+        <option value="json">JSON</option>
+        <option value="xlsx">Excel (XLSX)</option>
+        <option value="md">Markdown</option>
+      </select>
+      <button class="btn btn-primary" id="downloadBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download
+      </button>
+    </div>
+  </header>
+
+  <section class="meta-card" id="metaCard">
+    <!-- populated by JS -->
+  </section>
+
+  <section class="stats-grid" id="statsGrid">
+    <!-- populated by JS -->
+  </section>
+
+  <section class="toolbar">
+    <div class="search-wrap">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="text" id="searchInput" placeholder="Filter results…">
+    </div>
+    <div class="counts" id="counts"></div>
+  </section>
+
+  <section class="table-wrap">
+    <table id="dataTable">
+      <thead>
+        <tr>
+          <th data-sort="index" class="num">#</th>
+          <th data-sort="title">Title</th>
+          <th data-sort="viewsCount" class="num">Views</th>
+          <th data-sort="timeUploaded">Uploaded</th>
+          <th data-sort="durationSeconds" class="num">Duration</th>
+          <th data-sort="isShort">Type</th>
+          <th>Link</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </section>
+
+  <section class="top-section" id="topSection">
+    <h2>Top 10 by views</h2>
+    <ol id="topList"></ol>
+  </section>
+
+  <script src="lib/xlsx.full.min.js"></script>
+  <script src="preview.js"></script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="hdr">
+    <div class="hdr-logo">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M21.582 7.151a2.506 2.506 0 0 0-1.768-1.768C18.254 5 12 5 12 5s-6.254 0-7.814.383a2.506 2.506 0 0 0-1.768 1.768C2 8.711 2 12 2 12s0 3.289.418 4.849a2.506 2.506 0 0 0 1.768 1.768C5.746 19 12 19 12 19s6.254 0 7.814-.383a2.506 2.506 0 0 0 1.768-1.768C22 15.289 22 12 22 12s0-3.289-.418-4.849ZM10 15V9l5.196 3L10 15Z"/>
+      </svg>
+      <span>YT Data Exporter</span>
+    </div>
+    <button class="theme-toggle" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">
+      <svg class="icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      <svg class="icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="export" role="tab">Export</button>
+    <button class="tab" data-tab="filters" role="tab">Filters</button>
+    <button class="tab" data-tab="settings" role="tab">Settings</button>
+    <button class="tab" data-tab="about" role="tab">About</button>
+  </nav>
+
+  <main>
+    <!-- EXPORT TAB -->
+    <section class="panel active" data-panel="export">
+      <p class="hint">Open a channel's <strong>Videos</strong>, <strong>Shorts</strong>, a <strong>playlist</strong>, or <strong>search results</strong>, then click below.</p>
+
+      <div class="page-detect" id="pageDetect">
+        <span class="pd-dot"></span>
+        <span class="pd-label" id="pdLabel">Detecting page…</span>
+      </div>
+
+      <div class="group">
+        <h3>Include in export</h3>
+        <label class="row"><input type="checkbox" id="includeName" checked><span>Channel name</span></label>
+        <label class="row"><input type="checkbox" id="includeDesc" checked><span>Channel description</span></label>
+        <label class="row"><input type="checkbox" id="includeStats" checked><span>Aggregate statistics</span></label>
+      </div>
+
+      <button class="btn btn-primary" id="exportBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        Scrape & Preview
+      </button>
+
+      <button class="btn btn-ghost" id="cancelBtn" hidden>Cancel</button>
+
+      <div class="progress" id="progress" hidden>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        <div class="progress-text" id="progressText">Starting…</div>
+      </div>
+      <div class="status" id="status"></div>
+    </section>
+
+    <!-- FILTERS TAB -->
+    <section class="panel" data-panel="filters">
+      <p class="hint">Filters apply when generating the preview. Leave blank for no limit.</p>
+
+      <div class="group">
+        <h3>Views</h3>
+        <div class="duo">
+          <label><span>Min</span><input type="number" id="minViews" placeholder="0" min="0"></label>
+          <label><span>Max</span><input type="number" id="maxViews" placeholder="∞" min="0"></label>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>Upload age</h3>
+        <select id="ageFilter">
+          <option value="">Any time</option>
+          <option value="day">Last 24 hours</option>
+          <option value="week">Last 7 days</option>
+          <option value="month">Last 30 days</option>
+          <option value="year">Last 12 months</option>
+        </select>
+      </div>
+
+      <div class="group">
+        <h3>Duration</h3>
+        <select id="durationFilter">
+          <option value="">Any length</option>
+          <option value="short">Under 4 minutes</option>
+          <option value="medium">4–20 minutes</option>
+          <option value="long">Over 20 minutes</option>
+        </select>
+      </div>
+
+      <div class="group">
+        <h3>Title contains</h3>
+        <input type="text" id="titleFilter" placeholder="keyword (case-insensitive)">
+      </div>
+
+      <div class="group">
+        <h3>Content type</h3>
+        <label class="row"><input type="checkbox" id="includeVideos" checked><span>Videos</span></label>
+        <label class="row"><input type="checkbox" id="includeShorts" checked><span>Shorts</span></label>
+      </div>
+
+      <button class="btn btn-ghost btn-sm" id="resetFilters">Reset all filters</button>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section class="panel" data-panel="settings">
+      <div class="group">
+        <h3>Scroll behavior</h3>
+        <label class="row"><input type="checkbox" id="settingScrollAll" checked><span>Auto-scroll to load all items</span></label>
+        <label class="row"><input type="checkbox" id="settingRehydrate" checked><span>Re-scroll to hydrate metadata</span></label>
+      </div>
+      <div class="group">
+        <h3>Limits</h3>
+        <label class="block"><span>Max items to scrape</span>
+          <input type="number" id="settingMaxItems" placeholder="No limit" min="1">
+        </label>
+      </div>
+      <div class="group">
+        <h3>Default export format</h3>
+        <select id="settingFormat">
+          <option value="csv">CSV</option>
+          <option value="json">JSON</option>
+          <option value="xlsx">Excel (XLSX)</option>
+          <option value="md">Markdown</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- ABOUT TAB -->
+    <section class="panel" data-panel="about">
+      <div class="about">
+        <h3>YT Data Exporter <span class="ver">v2.0</span></h3>
+        <p>Scrape and export YouTube channel data for analysis, archiving, or competitive research.</p>
+        <h4>Supported pages</h4>
+        <ul>
+          <li>Channel Videos tab</li>
+          <li>Channel Shorts tab</li>
+          <li>Playlists</li>
+          <li>Search results</li>
+        </ul>
+        <h4>Shortcut</h4>
+        <p><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> opens this popup.</p>
+        <h4>Tips</h4>
+        <ul>
+          <li>For best results, scroll the page once before exporting.</li>
+          <li>Large channels (1000+ videos) may take a few minutes.</li>
+          <li>Use Filters to narrow results before generating preview.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>
